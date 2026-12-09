@@ -1,0 +1,81 @@
+# rsmount
+
+bashmount-style removable-media manager in Rust, on the UDisks2 D-Bus API
+(zbus, blocking). Mount, unmount, unlock/lock LUKS, eject/power off, with
+custom-command and post-mount/unmount hooks defined in TOML. No bash, no shell.
+
+Two frontends over one shared core:
+
+    rsmount            # full-screen ratatui TUI (same as `rsmount tui`)
+    rsmount menu       # classic bashmount-style prompt: type `2m`, or `2` for a sub-menu
+
+plus scriptable one-shot commands: `mount|unmount|unlock|poweroff|open <dev>`,
+`customs`, `custom <n> <dev>`.
+
+## Build / run
+
+    cargo build --release
+    mkdir -p ~/.config/rsmount && cp config.example.toml ~/.config/rsmount/config.toml
+    ./target/release/rsmount
+
+Edition 2024, rust-version 1.100 (see rust-toolchain.toml).
+
+## TUI keys
+
+    j/k, arrows   move            Enter   mount / unmount selection
+    m / u         mount / unmount e       eject / power off
+    i             info            o       open (file manager, else $SHELL in the mountpoint)
+    1-9           custom commands a       unmount all removable/optical media
+    r             refresh         ?       help        q / Esc   quit
+
+The list also refreshes itself every 2 s. Menu mode uses the same letters:
+`2m` mounts device 2, `2` opens its sub-menu (digits 1-9 run custom commands there).
+
+## Behaviour notes
+
+- Devices are grouped Removable / Optical / Internal. An unlocked LUKS
+  container and its cleartext device appear as one entry. `m` on a locked one
+  asks for the passphrase; `u` unmounts and locks it again.
+- "Unmount all" never touches internal disks.
+- Eject/power-off first unmounts everything on the drive and locks LUKS
+  containers, then powers off (or ejects if the drive cannot power off).
+- External commands (custom commands, file manager, shell) suspend the TUI,
+  run on the real terminal, and the UI is restored afterwards. Custom commands
+  wait for Enter so their output can be read. post_mount / post_unmount hooks
+  run in the background with output discarded; their failure is reported in the
+  status line but never undoes the operation.
+
+## Config
+
+See config.example.toml. Commands are argv arrays run directly; `{dev}` and
+`{mountpoint}` are substituted per element. Need pipes or `&&`? Point `command`
+at your own script. Hooks are not bashmount's bash functions, so existing
+bashmount configs are not read. The digits-for-custom-commands keys are this
+project's own choice, not copied from bashmount.
+
+## Testing without real disks
+
+`tests/mock/` has a fake UDisks2 service and a launcher that puts it on a private
+D-Bus (needs dbus-daemon, python3-dbus, python3-gi):
+
+    tests/mock/run-mock.sh                                   # TUI against the fake system
+    tests/mock/run-mock.sh target/debug/rsmount menu
+    tests/mock/run-mock.sh python3 tests/mock/pty_tui.py     # scripted pty tests (pip: pexpect pyte)
+
+The fake system: USB stick sdb1, locked LUKS volume sdc1 (passphrase `hunter2`)
+on the same USB drive, optical disc sr0, internal disk sda2.
+
+## Status
+
+Compiled and linted (cargo check, fmt, clippy clean) with rustc 1.100.1 and
+zbus 5.19, and exercised end to end against the mock above: device listing and
+grouping, mount/unmount, hooks, custom commands, LUKS unlock/lock with right and
+wrong passphrases, error reporting, eject/power-off ordering, TUI rendering and
+suspend/resume (checked in tmux).
+
+NOT tested against a real UDisks2 daemon, real hardware, or polkit. The mock
+implements only what rsmount calls, so real-world quirks (authorization prompts,
+unusual devices, optical drives needing Eject, device names UDisks maps
+differently) are unverified. Try it on a spare USB stick first.
+
+Not implemented: live D-Bus signal subscription (the TUI polls every 2 s instead).
