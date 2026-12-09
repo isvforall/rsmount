@@ -1,0 +1,13 @@
+[package]
+name = "rsmount"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "bashmount-style mount/unmount/unlock/power-off helper over UDisks2 D-Bus, with custom-command hooks (no bash)"
+
+[dependencies]
+zbus = "5"                                      # keep default features (blocking-api)
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+rpassword = "7"
+ratatui = "0.30.2"
