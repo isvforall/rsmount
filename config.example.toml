@@ -1,0 +1,22 @@
+# Copy to ~/.config/rsmount/config.toml   (or $XDG_CONFIG_HOME/rsmount/config.toml)
+#
+# Every command is an argv array run directly -- no shell. Placeholders are
+# substituted inside each element:  {dev}  and  {mountpoint}
+# Need pipes or &&?  Point `command` at your own script.
+
+# Device sub-menu entries (bashmount's customN_show / customN_desc / customN_command).
+[[custom]]
+desc    = "Remount read-only"
+command = ["sudo", "mount", "-o", "remount,ro", "{dev}"]
+
+[[custom]]
+desc    = "Scan with ClamAV"
+command = ["clamscan", "-r", "{mountpoint}"]
+show    = false                    # equivalent of customN_show = 0
+
+[hooks]
+# Run after a successful mount / unmount (bashmount's post_mount / post_unmount).
+# Failures are reported but never undo the operation.
+post_mount   = ["notify-send", "Mounted", "{dev} at {mountpoint}"]
+post_unmount = ["notify-send", "Unmounted", "{dev}"]
+filemanager  = ["xdg-open", "{mountpoint}"]
