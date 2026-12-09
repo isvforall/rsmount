@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  check:
+    name: fmt, clippy, build, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The toolchain version and components (rustfmt, clippy) come from
+      # rust-toolchain.toml, so CI cannot drift from local development.
+      - name: Install toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --profile minimal
+          rustc --version
+          cargo --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: rustfmt
+        run: cargo fmt --all -- --check
+
+      - name: clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: build
+        run: cargo build --locked --all-targets
+
+      - name: test
+        run: cargo test --locked
+
+  # End-to-end smoke tests against the fake UDisks2 service in tests/mock/,
+  # driven through a pty. Separate job so fmt/clippy results never wait on it.
+  mock-e2e:
+    name: mock UDisks2 e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install --profile minimal
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install mock dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            dbus python3-dbus python3-gi python3-pexpect
+
+      - name: Build
+        run: cargo build --locked
+
+      # Each script starts its own private D-Bus and fake UDisks2 via run-mock.sh.
+      # They use pexpect.expect(), so a mismatch or timeout fails the job.
+      - name: "menu: LUKS unlock/lock"
+        run: tests/mock/run-mock.sh /usr/bin/python3 tests/mock/pty_menu_luks.py
+
+      - name: "menu: eject / power-off ordering"
+        run: tests/mock/run-mock.sh /usr/bin/python3 tests/mock/pty_poweroff.py
