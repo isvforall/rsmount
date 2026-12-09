@@ -1,5 +1,6 @@
-import pexpect, sys
-c = pexpect.spawn("./target/debug/rsmount", ["menu"], encoding="utf-8", timeout=15, dimensions=(40,100))
+import os, pexpect, sys
+c = pexpect.spawn("./target/debug/rsmount", ["menu"], encoding="utf-8", timeout=15, dimensions=(40,100),
+                  env=dict(os.environ, NO_COLOR="1"))  # no ANSI colours: the expect() patterns match plain text
 c.expect("Command: ")
 # wrong passphrase first
 c.sendline("2m"); c.expect("Passphrase for /dev/sdc1: "); c.sendline("wrong")
