@@ -12,6 +12,28 @@ Two frontends over one shared core:
 plus scriptable one-shot commands: `mount|unmount|unlock|poweroff|open <dev>`,
 `customs`, `custom <n> <dev>`.
 
+## Screenshots
+
+The full-screen TUI, with a USB stick mounted and a LUKS volume unlocked:
+
+![rsmount TUI](docs/screenshots/tui.svg)
+
+Device info popup (`i`):
+
+![rsmount TUI info popup](docs/screenshots/tui-info.svg)
+
+The classic bashmount-style menu (`rsmount menu`):
+
+![rsmount menu](docs/screenshots/menu.svg)
+
+These are rendered from the real binary running against the fake UDisks2
+service in `tests/mock/`, so the devices shown are mock devices. To regenerate
+them after a UI change:
+
+    pip install pexpect pyte
+    cargo build
+    tests/mock/run-mock.sh python3 tests/mock/render_screenshots.py
+
 ## Build / run
 
     cargo build --release
