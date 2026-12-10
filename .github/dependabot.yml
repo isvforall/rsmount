@@ -1,0 +1,31 @@
+# Weekly dependency updates. Minor and patch bumps are batched into one PR per
+# ecosystem to keep noise down; major bumps get their own PR so they can be reviewed
+# separately. CI (fmt, clippy, tests, mock e2e) runs on every Dependabot PR.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
+    groups:
+      cargo-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # Covers the actions used in .github/workflows/ (checkout, rust-cache, artifacts,
+  # and KSXGitHub/github-actions-deploy-aur, which receives the AUR SSH key).
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]
