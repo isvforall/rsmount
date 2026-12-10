@@ -22,7 +22,7 @@ jobs:
     name: fmt, clippy, build, test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The toolchain version and components (rustfmt, clippy) come from
       # rust-toolchain.toml, so CI cannot drift from local development.
@@ -52,7 +52,7 @@ jobs:
     name: mock UDisks2 e2e
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install --profile minimal
