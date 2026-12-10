@@ -63,15 +63,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            dbus python3-dbus python3-gi python3-pexpect
+            dbus python3-dbus python3-gi python3-pexpect python3-pyte
 
       - name: Build
         run: cargo build --locked
 
       # Each script starts its own private D-Bus and fake UDisks2 via run-mock.sh.
-      # They use pexpect.expect(), so a mismatch or timeout fails the job.
-      - name: "menu: LUKS unlock/lock"
-        run: tests/mock/run-mock.sh /usr/bin/python3 tests/mock/pty_menu_luks.py
+      # They wait for text on a pyte-emulated screen, so a mismatch or timeout fails the job.
+      - name: "TUI: LUKS unlock/lock"
+        run: tests/mock/run-mock.sh /usr/bin/python3 tests/mock/pty_luks.py
 
-      - name: "menu: eject / power-off ordering"
+      - name: "TUI: eject / power-off ordering"
         run: tests/mock/run-mock.sh /usr/bin/python3 tests/mock/pty_poweroff.py
