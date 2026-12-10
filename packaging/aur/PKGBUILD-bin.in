@@ -1,0 +1,29 @@
+# Maintainer: @MAINTAINER@
+# Generated from packaging/aur/PKGBUILD-bin.in by scripts/aur-prepare.sh.
+# Edit the template in the upstream repository, not the copy on the AUR.
+_pkgname=rsmount
+pkgname=rsmount-bin
+_srcver=@VERSION@
+pkgver=@PKGVER@
+pkgrel=@PKGREL@
+pkgdesc='bashmount-style mount/unmount/unlock/power-off helper over UDisks2 D-Bus (TUI and menu), prebuilt binary'
+arch=('x86_64')
+url='https://github.com/@REPO@'
+license=(@LICENSE@)
+depends=('glibc' 'gcc-libs' 'udisks2')
+provides=("$_pkgname=$pkgver")
+conflicts=("$_pkgname")
+options=('!strip' '!debug')
+_asset="$_pkgname-$_srcver-x86_64-linux"
+source_x86_64=("$_asset.tar.gz::$url/releases/download/v$_srcver/$_asset.tar.gz")
+sha256sums_x86_64=('@SHA256@')
+
+package() {
+  cd "$_asset"
+  install -Dm755 rsmount "$pkgdir/usr/bin/rsmount"
+  install -Dm644 config.example.toml "$pkgdir/usr/share/doc/$_pkgname/config.example.toml"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$_pkgname/README.md"
+  if [ -f LICENSE ]; then
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  fi
+}
