@@ -13,7 +13,7 @@ pub struct Config {
     pub hooks: Hooks,
 }
 
-/// One entry of the device sub-menu (bashmount's customN_*).
+/// A custom command, run on the selected device with the keys 1-9.
 #[derive(Deserialize)]
 pub struct Custom {
     pub desc: String,

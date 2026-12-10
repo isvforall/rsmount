@@ -1,5 +1,5 @@
-//! Frontend-independent actions. Every external command goes through a
-//! `Runner`, so a TUI can suspend itself and a plain menu can just spawn.
+//! UDisks2 actions behind the TUI. Every external command goes through a
+//! `Runner`, so the TUI can suspend itself while the command owns the terminal.
 use crate::{
     config::{Config, Custom},
     hooks::{self, Ctx},
@@ -82,7 +82,7 @@ impl Ops<'_> {
         Ok(format!("{} ejected / powered off", d.dev))
     }
 
-    /// Configured file manager, or (like bashmount) a shell in the mountpoint.
+    /// Configured file manager, or else a shell in the mountpoint.
     pub fn open(&self, d: &Device, run: Runner) -> Out {
         let mp = d.mountpoints.first().ok_or("not mounted")?;
         let mps = mp.to_string_lossy();
