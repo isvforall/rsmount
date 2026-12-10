@@ -10,5 +10,5 @@ repository = "https://github.com/isvforall/rsmount"
 [dependencies]
 zbus = "5"                                      # keep default features (blocking-api)
 serde = { version = "1", features = ["derive"] }
-toml = "0.8"
+toml = "1.2"
 ratatui = "0.30.2"
