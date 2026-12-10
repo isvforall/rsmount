@@ -1,0 +1,98 @@
+name: AUR
+
+# Publishes the `rsmount` package to the AUR whenever a v* tag is pushed.
+# The tag must match the version in Cargo.toml. One-time setup is described in
+# packaging/aur/README.md.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish, e.g. v0.1.0"
+        required: true
+        type: string
+      pkgrel:
+        description: "pkgrel (bump to re-publish the same version after a packaging-only change)"
+        required: false
+        default: "1"
+        type: string
+      dry_run:
+        description: "Generate the PKGBUILD and test-build it, but do not push to the AUR"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aur-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: test build and publish to AUR
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Resolve tag
+        id: meta
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          case "$TAG" in
+            v[0-9]*) ;;
+            *) echo "::error::tag '$TAG' must look like vX.Y.Z"; exit 1 ;;
+          esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      # Fails if the tag and Cargo.toml version disagree, or if no license is known.
+      - name: Generate PKGBUILD
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          PKGREL: ${{ inputs.pkgrel || '1' }}
+          AUR_LICENSE: ${{ vars.AUR_LICENSE }}
+          AUR_MAINTAINER: ${{ vars.AUR_MAINTAINER }}
+        run: |
+          bash scripts/aur-prepare.sh --tag "$TAG" --pkgrel "$PKGREL" --out aur-out
+          cat aur-out/PKGBUILD
+
+      # Build the package exactly as an Arch user would, before anything is pushed.
+      # This also catches an Arch rust that is older than rust-version in Cargo.toml.
+      - name: Test build in an Arch Linux container
+        run: |
+          docker run --rm -v "$PWD/aur-out:/src:ro" archlinux:base-devel bash -euxc '
+            pacman -Syu --noconfirm
+            useradd -m builder
+            echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+            cp -r /src /home/builder/pkg
+            chown -R builder:builder /home/builder/pkg
+            su builder -c "cd ~/pkg && makepkg --syncdeps --noconfirm --clean --cleanbuild"
+            su builder -c "cd ~/pkg && makepkg --printsrcinfo"
+          '
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: PKGBUILD
+          path: aur-out/PKGBUILD
+          if-no-files-found: ignore
+
+      - name: Publish to AUR
+        if: ${{ !inputs.dry_run }}
+        uses: KSXGitHub/github-actions-deploy-aur@v4.1.3
+        with:
+          pkgname: rsmount
+          pkgbuild: aur-out/PKGBUILD
+          commit_username: ${{ secrets.AUR_USERNAME }}
+          commit_email: ${{ secrets.AUR_EMAIL }}
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          commit_message: "Update to ${{ steps.meta.outputs.version }}-${{ inputs.pkgrel || '1' }}"
+          allow_empty_commits: false
+          ssh_keyscan_types: rsa,ecdsa,ed25519
