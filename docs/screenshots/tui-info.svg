@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="943" height="305" viewBox="0 0 943 305" role="img" aria-label="rsmount tui: device info">
+<style>text{font-family:SFMono-Regular,Consolas,"Liberation Mono",Menlo,"DejaVu Sans Mono",monospace;font-size:14px}.b{font-weight:bold}path{fill:none;stroke-width:1.3}.c0{fill:#abb2bf}.c0b{fill:#abb2bf}.c0s{stroke:#abb2bf}.c1{fill:#56b6c2}.c1b{fill:#56b6c2}.c1s{stroke:#56b6c2}.c2{fill:#98c379}.c2b{fill:#98c379}.c2s{stroke:#98c379}.c3{fill:#1e2127}.c3b{fill:#1e2127}.c3s{stroke:#1e2127}.c4{fill:#c678dd}.c4b{fill:#c678dd}.c4s{stroke:#c678dd}.c5{fill:#5c6370}.c5b{fill:#5c6370}.c5s{stroke:#5c6370}.c6{fill:#61afef}.c6b{fill:#61afef}.c6s{stroke:#61afef}</style>
+<rect width="943" height="305" rx="10" fill="#1e2127"/>
+<rect width="943" height="34" rx="10" fill="#2c313a"/><rect y="20" width="943" height="14" fill="#2c313a"/>
+<circle cx="20" cy="17" r="6" fill="#ff5f56"/><circle cx="40" cy="17" r="6" fill="#ffbd2e"/><circle cx="60" cy="17" r="6" fill="#27c93f"/>
+<text x="472" y="22" text-anchor="middle" style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:12px" fill="#7f848e">rsmount tui: device info</text>
+<text class="c0" x="34.8" y="58" textLength="58.8">rsmount</text>
+<text class="c0" x="102.0" y="58" textLength="42.0">0.1.0</text>
+<path class="c0s" d="M22.2 53.5V63M921.0 53.5V63M22.2 53.5H26.4M152.4 53.5H921.0"/>
+<rect class="c0b" x="26.4" y="63" width="25.2" height="19"/>
+<rect class="c1b" x="51.6" y="63" width="8.4" height="19"/>
+<rect class="c0b" x="60.0" y="63" width="8.4" height="19"/>
+<rect class="c2b" x="68.4" y="63" width="8.4" height="19"/>
+<rect class="c0b" x="76.8" y="63" width="840.0" height="19"/>
+<text class="c3" x="34.8" y="77" textLength="8.4">1</text>
+<text class="c3" x="51.6" y="77" textLength="8.4">R</text>
+<text class="c3" x="68.4" y="77" textLength="8.4">●</text>
+<text class="c3" x="85.2" y="77" textLength="33.6">sdb1</text>
+<text class="c3" x="177.6" y="77" textLength="42.0">STICK</text>
+<text class="c3" x="337.2" y="77" textLength="42.0">15.0G</text>
+<text class="c3" x="396.0" y="77" textLength="33.6">ext4</text>
+<text class="c3" x="488.4" y="77" textLength="168.0">/run/media/test/sdb1</text>
+<path class="c0s" d="M22.2 63V72.5M22.2 72.5V82M921.0 63V72.5M921.0 72.5V82"/>
+<text class="c0" x="34.8" y="96" textLength="8.4">2</text>
+<text class="c1" x="51.6" y="96" textLength="8.4">R</text>
+<text class="c2" x="68.4" y="96" textLength="8.4">●</text>
+<text class="c0" x="85.2" y="96" textLength="33.6">sdc1</text>
+<text class="c0" x="177.6" y="96" textLength="50.4">SECRET</text>
+<text class="c0" x="345.6" y="96" textLength="33.6">8.0G</text>
+<text class="c0" x="396.0" y="96" textLength="33.6">ext4</text>
+<text class="c0" x="488.4" y="96" textLength="168.0">/run/media/test/dm_0</text>
+<path class="c0s" d="M22.2 82V91.5M22.2 91.5V101M921.0 82V91.5M921.0 91.5V101"/>
+<text class="c0" x="34.8" y="115" textLength="8.4">3</text>
+<text class="c4" x="51.6" y="115" textLength="8.4">O</text>
+<text class="c5" x="68.4" y="115" textLength="8.4">○</text>
+<text class="c0" x="85.2" y="115" textLength="25.2">sr0</text>
+<text class="c0" x="177.6" y="115" textLength="33.6">DISC</text>
+<text class="c0" x="236.4" y="115" textLength="33.6">Info</text>
+<text class="c0" x="278.4" y="115" textLength="33.6">(any</text>
+<text class="c0" x="320.4" y="115" textLength="33.6">key)</text>
+<path class="c0s" d="M22.2 101V110.5M22.2 110.5V120M223.8 110.5V120M719.4 110.5V120M921.0 101V110.5M921.0 110.5V120M223.8 110.5H228.0M362.4 110.5H719.4"/>
+<text class="c0" x="34.8" y="134" textLength="8.4">4</text>
+<text class="c6" x="51.6" y="134" textLength="8.4">I</text>
+<text class="c2" x="68.4" y="134" textLength="8.4">●</text>
+<text class="c0" x="85.2" y="134" textLength="33.6">sda2</text>
+<text class="c0" x="177.6" y="134" textLength="33.6">root</text>
+<text class="c0" x="228.0" y="134" textLength="58.8">Device:</text>
+<text class="c0" x="337.2" y="134" textLength="75.6">/dev/sdb1</text>
+<path class="c0s" d="M22.2 120V129.5M22.2 129.5V139M223.8 120V129.5M223.8 129.5V139M719.4 120V129.5M719.4 129.5V139M921.0 120V129.5M921.0 129.5V139"/>
+<text class="c0" x="228.0" y="153" textLength="50.4">Label:</text>
+<text class="c0" x="337.2" y="153" textLength="42.0">STICK</text>
+<path class="c0s" d="M22.2 139V148.5M22.2 148.5V158M223.8 139V148.5M223.8 148.5V158M719.4 139V148.5M719.4 148.5V158M921.0 139V148.5M921.0 148.5V158"/>
+<text class="c0" x="228.0" y="172" textLength="92.4">Filesystem:</text>
+<text class="c0" x="337.2" y="172" textLength="33.6">ext4</text>
+<path class="c0s" d="M22.2 158V167.5M22.2 167.5V177M223.8 158V167.5M223.8 167.5V177M719.4 158V167.5M719.4 167.5V177M921.0 158V167.5M921.0 167.5V177"/>
+<text class="c0" x="228.0" y="191" textLength="42.0">Size:</text>
+<text class="c0" x="337.2" y="191" textLength="42.0">15.0G</text>
+<path class="c0s" d="M22.2 177V186.5M22.2 186.5V196M223.8 177V186.5M223.8 186.5V196M719.4 177V186.5M719.4 186.5V196M921.0 177V186.5M921.0 186.5V196"/>
+<text class="c0" x="228.0" y="210" textLength="50.4">Drive:</text>
+<text class="c0" x="337.2" y="210" textLength="58.8">SanDisk</text>
+<text class="c0" x="404.4" y="210" textLength="50.4">Cruzer</text>
+<path class="c0s" d="M22.2 196V205.5M22.2 205.5V215M223.8 196V205.5M223.8 205.5V215M719.4 196V205.5M719.4 205.5V215M921.0 196V205.5M921.0 205.5V215"/>
+<text class="c0" x="228.0" y="229" textLength="58.8">Mounted</text>
+<text class="c0" x="295.2" y="229" textLength="25.2">at:</text>
+<text class="c0" x="337.2" y="229" textLength="168.0">/run/media/test/sdb1</text>
+<path class="c0s" d="M22.2 215V224.5M22.2 224.5V234M223.8 215V224.5M223.8 224.5V234M719.4 215V224.5M719.4 224.5V234M921.0 215V224.5M921.0 224.5V234"/>
+<path class="c0s" d="M22.2 234V243.5M223.8 234V243.5M719.4 234V243.5M921.0 234V243.5M22.2 243.5H219.6M223.8 243.5H719.4M723.6 243.5H921.0"/>
+<text class="c2" x="18.0" y="267" textLength="75.6">/dev/sdc1</text>
+<text class="c2" x="102.0" y="267" textLength="58.8">mounted</text>
+<text class="c2" x="169.2" y="267" textLength="16.8">at</text>
+<text class="c2" x="194.4" y="267" textLength="168.0">/run/media/test/dm_0</text>
+<text class="c5" x="18.0" y="286" textLength="42.0">↑↓/jk</text>
+<text class="c5" x="68.4" y="286" textLength="33.6">move</text>
+<text class="c5" x="118.8" y="286" textLength="42.0">Enter</text>
+<text class="c5" x="169.2" y="286" textLength="50.4">toggle</text>
+<text class="c5" x="236.4" y="286" textLength="8.4">u</text>
+<text class="c5" x="253.2" y="286" textLength="58.8">unmount</text>
+<text class="c5" x="328.8" y="286" textLength="8.4">e</text>
+<text class="c5" x="345.6" y="286" textLength="42.0">eject</text>
+<text class="c5" x="404.4" y="286" textLength="8.4">i</text>
+<text class="c5" x="421.2" y="286" textLength="33.6">info</text>
+<text class="c5" x="471.6" y="286" textLength="8.4">o</text>
+<text class="c5" x="488.4" y="286" textLength="33.6">open</text>
+<text class="c5" x="538.8" y="286" textLength="8.4">a</text>
+<text class="c5" x="555.6" y="286" textLength="58.8">unmount</text>
+<text class="c5" x="622.8" y="286" textLength="25.2">all</text>
+<text class="c5" x="664.8" y="286" textLength="8.4">r</text>
+<text class="c5" x="681.6" y="286" textLength="58.8">refresh</text>
+<text class="c5" x="757.2" y="286" textLength="8.4">?</text>
+<text class="c5" x="774.0" y="286" textLength="33.6">help</text>
+<text class="c5" x="824.4" y="286" textLength="8.4">q</text>
+<text class="c5" x="841.2" y="286" textLength="33.6">quit</text>
+</svg>
