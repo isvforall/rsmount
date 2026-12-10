@@ -108,22 +108,8 @@ pub fn mount_obj(c: &Connection, obj: &OwnedObjectPath) -> Res<PathBuf> {
     ))
 }
 
-pub fn mount(c: &Connection, dev: &str) -> Res<PathBuf> {
-    mount_obj(c, &resolve(c, dev)?)
-}
-
-pub fn unmount(c: &Connection, dev: &str) -> Res<()> {
-    let obj = resolve(c, dev)?;
-    proxy_at!(FilesystemProxyBlocking, c, obj).unmount(none())
-}
-
 pub fn unlock_obj(c: &Connection, obj: &OwnedObjectPath, passphrase: &str) -> Res<OwnedObjectPath> {
     proxy_at!(EncryptedProxyBlocking, c, obj).unlock(passphrase, none())
-}
-
-/// Unlock a LUKS device; returns the cleartext device's object path.
-pub fn unlock(c: &Connection, dev: &str, passphrase: &str) -> Res<OwnedObjectPath> {
-    unlock_obj(c, &resolve(c, dev)?, passphrase)
 }
 
 pub fn mount_points_obj(c: &Connection, obj: &OwnedObjectPath) -> Res<Vec<PathBuf>> {
@@ -137,10 +123,6 @@ pub fn mount_points_obj(c: &Connection, obj: &OwnedObjectPath) -> Res<Vec<PathBu
             PathBuf::from(OsString::from_vec(b))
         })
         .collect())
-}
-
-pub fn mount_points(c: &Connection, dev: &str) -> Res<Vec<PathBuf>> {
-    mount_points_obj(c, &resolve(c, dev)?)
 }
 
 fn blocks_of_drive(
@@ -194,7 +176,7 @@ pub fn power_off(c: &Connection, dev: &str) -> Res<()> {
 }
 
 // ---------------------------------------------------------------------------
-// Device model shared by the frontends
+// Device model
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -202,16 +184,6 @@ pub enum Kind {
     Removable,
     Optical,
     Internal,
-}
-
-impl Kind {
-    pub fn title(self) -> &'static str {
-        match self {
-            Kind::Removable => "REMOVABLE MEDIA",
-            Kind::Optical => "OPTICAL MEDIA",
-            Kind::Internal => "INTERNAL MEDIA",
-        }
-    }
 }
 
 #[derive(Clone, Debug)]

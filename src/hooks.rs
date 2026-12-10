@@ -1,7 +1,4 @@
-use std::{
-    io,
-    process::{Command, ExitStatus},
-};
+use std::{io, process::Command};
 
 pub struct Ctx<'a> {
     pub dev: &'a str,
@@ -21,10 +18,4 @@ pub fn command(argv: &[String], c: &Ctx) -> io::Result<Command> {
     let mut cmd = Command::new(prog);
     cmd.args(rest.iter().map(|a| expand(a, c)));
     Ok(cmd)
-}
-
-/// Runs argv directly with inherited stdio (sudo, mc, ... work).
-/// In a TUI, go through `ops::Runner` instead so the UI is suspended.
-pub fn run(argv: &[String], c: &Ctx) -> io::Result<ExitStatus> {
-    command(argv, c)?.status()
 }
