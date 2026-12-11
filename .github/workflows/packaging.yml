@@ -1,0 +1,115 @@
+name: Packaging
+
+# Pull-request checks for the AUR packaging and the release machinery, so mistakes
+# show up in review instead of in the middle of a release.
+#
+#   lint   actionlint on all workflows, shellcheck on scripts/*.sh, and a check that
+#          aur-prepare.sh refuses a tag that does not match Cargo.toml
+#   build  generates the PKGBUILD for rsmount (from `git archive` of this commit) and
+#          rsmount-bin (from a binary built and packaged here by package-release.sh),
+#          then builds each in an Arch Linux container and runs namcap
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - "packaging/**"
+      - "scripts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "config.example.toml"
+      - "README.md"
+      - "LICENSE"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/**"
+      - "packaging/**"
+      - "scripts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "config.example.toml"
+      - "README.md"
+      - "LICENSE"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packaging-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  lint:
+    name: actionlint, shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+
+      - name: shellcheck
+        run: shellcheck --severity=warning scripts/*.sh
+
+      - name: aur-prepare.sh rejects a tag that does not match Cargo.toml
+        run: |
+          if bash scripts/aur-prepare.sh --tag v9.9.9 --tarball README.md --out "$RUNNER_TEMP/mismatch"; then
+            echo "::error::aur-prepare.sh accepted a tag that does not match Cargo.toml"
+            exit 1
+          fi
+
+  build:
+    name: test build (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [source, bin]
+    env:
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # GitHub's tag archive has the same layout: a single rsmount-<version>/ directory.
+      - name: Source tarball
+        if: ${{ matrix.variant == 'source' }}
+        run: |
+          ver=$(awk -F'"' '/^version *=/ { print $2; exit }' Cargo.toml)
+          mkdir -p pkg
+          git archive --format=tar.gz --prefix="rsmount-$ver/" -o "pkg/rsmount-$ver.tar.gz" HEAD
+          echo "TARBALL=pkg/rsmount-$ver.tar.gz" >> "$GITHUB_ENV"
+
+      - name: Install toolchain from rust-toolchain.toml
+        if: ${{ matrix.variant == 'bin' }}
+        run: |
+          rustup toolchain install --profile minimal
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ matrix.variant == 'bin' }}
+
+      # Same build and packaging commands as release.yml.
+      - name: Binary tarball
+        if: ${{ matrix.variant == 'bin' }}
+        run: |
+          cargo build --release --locked
+          bash scripts/package-release.sh --out dist
+          mkdir -p pkg
+          cp dist/rsmount-*-x86_64-linux.tar.gz pkg/
+          echo "TARBALL=$(ls pkg/rsmount-*-x86_64-linux.tar.gz)" >> "$GITHUB_ENV"
+
+      - name: Generate PKGBUILD from the local tarball
+        run: |
+          bash scripts/aur-prepare.sh --variant "$VARIANT" --tarball "$TARBALL" --out pkg
+          cat pkg/PKGBUILD
+
+      - name: Test build in an Arch Linux container
+        run: bash scripts/aur-test-build.sh pkg
