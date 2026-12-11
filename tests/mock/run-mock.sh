@@ -2,7 +2,7 @@
 # Try rsmount against a FAKE UDisks2 on a private D-Bus: no real disks involved.
 # Needs: dbus-daemon, python3 with dbus-python + PyGObject (python3-dbus, python3-gi).
 #   tests/mock/run-mock.sh                      # launches the TUI
-#   tests/mock/run-mock.sh target/debug/rsmount menu
+#   tests/mock/run-mock.sh python3 tests/mock/pty_luks.py
 # The fake system has: a USB stick (sdb1), a locked LUKS volume (sdc1, passphrase
 # "hunter2") on the same USB drive, an optical disc (sr0) and an internal disk (sda2).
 set -e
