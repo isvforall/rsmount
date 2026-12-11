@@ -1,7 +1,7 @@
 # rsmount
 
-Terminal UI for removable media in Rust, on the UDisks2 D-Bus API (zbus,
-blocking). Mount, unmount, unlock/lock LUKS, eject/power off, with custom
+Terminal UI for removable media in Rust, on the UDisks2 D-Bus API (zbus 6).
+Mount, unmount, unlock/lock LUKS, eject/power off, with custom
 commands and post-mount/unmount hooks defined in TOML and run directly, with no
 shell involved.
 
@@ -83,8 +83,9 @@ on the same USB drive, optical disc sr0, internal disk sda2.
 
 ## Status
 
-Compiled and linted (cargo check, fmt, clippy clean) with rustc 1.100.1 and
-zbus 5.19, and exercised end to end against the mock above: device listing and
+Compiled and linted (cargo check, fmt, clippy clean) with zbus 6.6 and the
+toolchain pinned in rust-toolchain.toml, and exercised end to end against the
+mock above: device listing and
 grouping, mount/unmount, hooks, custom commands, LUKS unlock/lock with right and
 wrong passphrases, error reporting, eject/power-off ordering, TUI rendering and
 suspend/resume (checked in tmux).

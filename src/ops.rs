@@ -3,13 +3,12 @@
 use crate::{
     config::{Config, Custom},
     hooks::{self, Ctx},
-    udisks::{self, Device, Kind},
+    udisks::{Bus, Device, Kind},
 };
 use std::{
     io,
     process::{Command, ExitStatus},
 };
-use zbus::blocking::Connection;
 
 pub type Err = Box<dyn std::error::Error>;
 pub type Out = Result<String, Err>;
@@ -27,7 +26,7 @@ pub enum RunKind {
 pub type Runner<'a> = &'a mut dyn FnMut(Command, RunKind) -> io::Result<ExitStatus>;
 
 pub struct Ops<'a> {
-    pub conn: &'a Connection,
+    pub conn: &'a Bus,
     pub cfg: &'a Config,
 }
 
@@ -58,14 +57,14 @@ impl Ops<'_> {
     }
 
     pub fn mount(&self, d: &Device, passphrase: Option<&str>, run: Runner) -> Out {
-        let mp = udisks::mount_device(self.conn, d, passphrase)?;
+        let mp = self.conn.mount_device(d, passphrase)?;
         let mp = mp.to_string_lossy().into_owned();
         let warn = self.hook(&self.cfg.hooks.post_mount, "post_mount", d, Some(&mp), run);
         Ok(format!("{} mounted at {mp}{warn}", d.dev))
     }
 
     pub fn unmount(&self, d: &Device, run: Runner) -> Out {
-        let mp = udisks::unmount_device(self.conn, d)?;
+        let mp = self.conn.unmount_device(d)?;
         let mp = mp.map(|p| p.to_string_lossy().into_owned());
         let warn = self.hook(
             &self.cfg.hooks.post_unmount,
@@ -78,7 +77,7 @@ impl Ops<'_> {
     }
 
     pub fn eject(&self, d: &Device) -> Out {
-        udisks::power_off(self.conn, &d.dev)?;
+        self.conn.power_off(&d.dev)?;
         Ok(format!("{} ejected / powered off", d.dev))
     }
 

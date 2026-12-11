@@ -3,7 +3,7 @@
 use crate::{
     config::Config,
     ops::{Err, Ops, RunKind},
-    udisks::{self, Device, Kind, human},
+    udisks::{Bus, Device, Kind, human},
 };
 use ratatui::{
     DefaultTerminal, Frame,
@@ -18,7 +18,6 @@ use std::{
     process::{Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
-use zbus::blocking::Connection;
 
 const TICK: Duration = Duration::from_secs(2);
 
@@ -49,7 +48,7 @@ struct App<'a> {
     quit: bool,
 }
 
-pub fn run(conn: &Connection, cfg: &Config) -> Result<(), Err> {
+pub fn run(conn: &Bus, cfg: &Config) -> Result<(), Err> {
     let mut app = App {
         ops: Ops { conn, cfg },
         devs: vec![],
@@ -74,7 +73,7 @@ impl App<'_> {
     fn refresh(&mut self) -> Result<(), Err> {
         let keep = self.selected().map(|d| d.dev.clone());
         let old = self.state.selected().unwrap_or(0);
-        self.devs = udisks::list_devices(self.ops.conn)?;
+        self.devs = self.ops.conn.list_devices()?;
         let idx = keep
             .and_then(|k| self.devs.iter().position(|d| d.dev == k))
             .or_else(|| (!self.devs.is_empty()).then(|| old.min(self.devs.len() - 1)));

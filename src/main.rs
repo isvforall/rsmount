@@ -4,8 +4,6 @@ mod ops;
 mod tui;
 mod udisks;
 
-use zbus::blocking::Connection;
-
 type Err = Box<dyn std::error::Error>;
 
 fn main() {
@@ -29,7 +27,7 @@ fn real_main() -> Result<(), Err> {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        [] | ["tui"] => tui::run(&Connection::system()?, &config::load()?)?,
+        [] | ["tui"] => tui::run(&udisks::Bus::system()?, &config::load()?)?,
         ["help" | "-h" | "--help"] => println!("{}", usage()),
         _ => {
             eprintln!("{}", usage());
