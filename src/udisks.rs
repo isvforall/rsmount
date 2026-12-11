@@ -1,4 +1,8 @@
-//! UDisks2 over D-Bus (blocking zbus API).
+//! UDisks2 over D-Bus.
+//!
+//! zbus 6 has no blocking API. The TUI is synchronous, so every D-Bus operation
+//! is an `async fn` in this file, and `Bus` is its synchronous face: each method
+//! runs one whole operation to completion with `zbus::block_on`.
 use std::{
     collections::{HashMap, HashSet},
     ffi::OsString,
@@ -6,10 +10,7 @@ use std::{
     path::PathBuf,
 };
 use zbus::{
-    blocking::Connection,
-    proxy,
-    proxy::CacheProperties,
-    zvariant::{OwnedObjectPath, OwnedValue, Value},
+    Connection, OwnedObjectPath, OwnedVariant, Variant, block_on, proxy, proxy::CacheProperties,
 };
 
 pub type Res<T> = zbus::Result<T>;
@@ -27,8 +28,8 @@ const BLOCK_IF: &str = "org.freedesktop.UDisks2.Block";
 trait Manager {
     fn resolve_device(
         &self,
-        devspec: HashMap<&str, Value<'_>>,
-        options: HashMap<&str, Value<'_>>,
+        devspec: HashMap<&str, Variant<'_>>,
+        options: HashMap<&str, Variant<'_>>,
     ) -> zbus::Result<Vec<OwnedObjectPath>>;
 }
 
@@ -46,8 +47,8 @@ trait Block {
     default_service = "org.freedesktop.UDisks2"
 )]
 trait Filesystem {
-    fn mount(&self, options: HashMap<&str, Value<'_>>) -> zbus::Result<String>;
-    fn unmount(&self, options: HashMap<&str, Value<'_>>) -> zbus::Result<()>;
+    fn mount(&self, options: HashMap<&str, Variant<'_>>) -> zbus::Result<String>;
+    fn unmount(&self, options: HashMap<&str, Variant<'_>>) -> zbus::Result<()>;
     #[zbus(property)]
     fn mount_points(&self) -> zbus::Result<Vec<Vec<u8>>>;
 }
@@ -60,9 +61,9 @@ trait Encrypted {
     fn unlock(
         &self,
         passphrase: &str,
-        options: HashMap<&str, Value<'_>>,
+        options: HashMap<&str, Variant<'_>>,
     ) -> zbus::Result<OwnedObjectPath>;
-    fn lock(&self, options: HashMap<&str, Value<'_>>) -> zbus::Result<()>;
+    fn lock(&self, options: HashMap<&str, Variant<'_>>) -> zbus::Result<()>;
     #[zbus(property)]
     fn cleartext_device(&self) -> zbus::Result<OwnedObjectPath>;
 }
@@ -72,49 +73,92 @@ trait Encrypted {
     default_service = "org.freedesktop.UDisks2"
 )]
 trait Drive {
-    fn eject(&self, options: HashMap<&str, Value<'_>>) -> zbus::Result<()>;
-    fn power_off(&self, options: HashMap<&str, Value<'_>>) -> zbus::Result<()>;
+    fn eject(&self, options: HashMap<&str, Variant<'_>>) -> zbus::Result<()>;
+    fn power_off(&self, options: HashMap<&str, Variant<'_>>) -> zbus::Result<()>;
     #[zbus(property)]
     fn can_power_off(&self) -> zbus::Result<bool>;
 }
 
 // Property caching off: one-shot reads must not go stale after a mount.
+// Only usable inside an `async fn`.
 macro_rules! proxy_at {
     ($ty:ident, $c:expr, $p:expr) => {
         $ty::builder($c)
-            .path($p.clone().into_inner())?
+            .path($p.clone())
             .cache_properties(CacheProperties::No)
-            .build()?
+            .build()
+            .await?
     };
 }
 
-fn none<'a>() -> HashMap<&'a str, Value<'a>> {
+fn none<'a>() -> HashMap<&'a str, Variant<'a>> {
     HashMap::new()
 }
 
+/// Connection to the system bus, used from synchronous code. Cheap to clone.
+/// Every method blocks until its D-Bus operation has finished.
+#[derive(Clone)]
+pub struct Bus(Connection);
+
+impl Bus {
+    pub fn system() -> Res<Self> {
+        block_on(Connection::system()).map(Self)
+    }
+
+    pub fn list_devices(&self) -> Res<Vec<Device>> {
+        block_on(list_devices(&self.0))
+    }
+
+    /// Mount; for a locked LUKS container, unlock first (needs the passphrase).
+    pub fn mount_device(&self, d: &Device, passphrase: Option<&str>) -> Res<PathBuf> {
+        block_on(mount_device(&self.0, d, passphrase))
+    }
+
+    /// Unmount; a LUKS container is also locked again. Returns the old
+    /// mountpoint (for hooks), since it is gone afterwards.
+    pub fn unmount_device(&self, d: &Device) -> Res<Option<PathBuf>> {
+        block_on(unmount_device(&self.0, d))
+    }
+
+    /// Unmount everything on the drive, lock LUKS containers, then power off
+    /// (or eject if the drive cannot power off).
+    pub fn power_off(&self, dev: &str) -> Res<()> {
+        block_on(power_off(&self.0, dev))
+    }
+}
+
 /// "/dev/sdb1" -> "/org/freedesktop/UDisks2/block_devices/sdb1"
-pub fn resolve(c: &Connection, dev: &str) -> Res<OwnedObjectPath> {
-    let devspec = HashMap::from([("path", Value::from(dev))]);
-    ManagerProxyBlocking::new(c)?
-        .resolve_device(devspec, none())?
+async fn resolve(c: &Connection, dev: &str) -> Res<OwnedObjectPath> {
+    let devspec = HashMap::from([("path", Variant::from(dev))]);
+    ManagerProxy::new(c)
+        .await?
+        .resolve_device(devspec, none())
+        .await?
         .into_iter()
         .next()
         .ok_or_else(|| zbus::Error::Failure(format!("{dev}: not known to UDisks2")))
 }
 
-pub fn mount_obj(c: &Connection, obj: &OwnedObjectPath) -> Res<PathBuf> {
+async fn mount_obj(c: &Connection, obj: &OwnedObjectPath) -> Res<PathBuf> {
     Ok(PathBuf::from(
-        proxy_at!(FilesystemProxyBlocking, c, obj).mount(none())?,
+        proxy_at!(FilesystemProxy, c, obj).mount(none()).await?,
     ))
 }
 
-pub fn unlock_obj(c: &Connection, obj: &OwnedObjectPath, passphrase: &str) -> Res<OwnedObjectPath> {
-    proxy_at!(EncryptedProxyBlocking, c, obj).unlock(passphrase, none())
+async fn unlock_obj(
+    c: &Connection,
+    obj: &OwnedObjectPath,
+    passphrase: &str,
+) -> Res<OwnedObjectPath> {
+    proxy_at!(EncryptedProxy, c, obj)
+        .unlock(passphrase, none())
+        .await
 }
 
-pub fn mount_points_obj(c: &Connection, obj: &OwnedObjectPath) -> Res<Vec<PathBuf>> {
-    Ok(proxy_at!(FilesystemProxyBlocking, c, obj)
-        .mount_points()?
+async fn mount_points_obj(c: &Connection, obj: &OwnedObjectPath) -> Res<Vec<PathBuf>> {
+    Ok(proxy_at!(FilesystemProxy, c, obj)
+        .mount_points()
+        .await?
         .into_iter()
         .map(|mut b| {
             while b.last() == Some(&0) {
@@ -125,53 +169,52 @@ pub fn mount_points_obj(c: &Connection, obj: &OwnedObjectPath) -> Res<Vec<PathBu
         .collect())
 }
 
-fn blocks_of_drive(
+async fn blocks_of_drive(
     c: &Connection,
     drive: &OwnedObjectPath,
 ) -> Res<Vec<(OwnedObjectPath, HashSet<String>)>> {
-    let om = zbus::blocking::fdo::ObjectManagerProxy::builder(c)
-        .destination(SVC)?
-        .path("/org/freedesktop/UDisks2")?
-        .build()?;
+    let om = zbus::fdo::ObjectManagerProxy::builder(c)
+        .destination(SVC)
+        .path("/org/freedesktop/UDisks2")
+        .build()
+        .await?;
     let mut out = vec![];
-    for (path, ifaces) in om.get_managed_objects()? {
+    for (path, ifaces) in om.get_managed_objects().await? {
         let names: HashSet<String> = ifaces.keys().map(|k| k.to_string()).collect();
-        if names.contains(BLOCK_IF) && proxy_at!(BlockProxyBlocking, c, path).drive()? == *drive {
+        if names.contains(BLOCK_IF) && proxy_at!(BlockProxy, c, path).drive().await? == *drive {
             out.push((path, names));
         }
     }
     Ok(out)
 }
 
-/// Unmount everything on the drive, lock LUKS containers, then power off
-/// (or eject if the drive cannot power off).
-pub fn power_off(c: &Connection, dev: &str) -> Res<()> {
-    let blk = resolve(c, dev)?;
-    let drive = proxy_at!(BlockProxyBlocking, c, blk).drive()?;
+async fn power_off(c: &Connection, dev: &str) -> Res<()> {
+    let blk = resolve(c, dev).await?;
+    let drive = proxy_at!(BlockProxy, c, blk).drive().await?;
     if drive.as_str() == "/" {
         return Err(zbus::Error::Failure(format!("{dev} has no drive")));
     }
-    for (obj, ifaces) in blocks_of_drive(c, &drive)? {
+    for (obj, ifaces) in blocks_of_drive(c, &drive).await? {
         if ifaces.contains(ENC_IF) {
-            let enc = proxy_at!(EncryptedProxyBlocking, c, obj);
-            let clear = enc.cleartext_device()?;
+            let enc = proxy_at!(EncryptedProxy, c, obj);
+            let clear = enc.cleartext_device().await?;
             if clear.as_str() != "/" {
                 // "/" means locked
-                if !mount_points_obj(c, &clear)?.is_empty() {
-                    proxy_at!(FilesystemProxyBlocking, c, clear).unmount(none())?;
+                if !mount_points_obj(c, &clear).await?.is_empty() {
+                    proxy_at!(FilesystemProxy, c, clear).unmount(none()).await?;
                 }
-                enc.lock(none())?;
+                enc.lock(none()).await?;
             }
         }
-        if ifaces.contains(FS_IF) && !mount_points_obj(c, &obj)?.is_empty() {
-            proxy_at!(FilesystemProxyBlocking, c, obj).unmount(none())?;
+        if ifaces.contains(FS_IF) && !mount_points_obj(c, &obj).await?.is_empty() {
+            proxy_at!(FilesystemProxy, c, obj).unmount(none()).await?;
         }
     }
-    let d = proxy_at!(DriveProxyBlocking, c, drive);
-    if d.can_power_off()? {
-        d.power_off(none())
+    let d = proxy_at!(DriveProxy, c, drive);
+    if d.can_power_off().await? {
+        d.power_off(none()).await
     } else {
-        d.eject(none())
+        d.eject(none()).await
     }
 }
 
@@ -286,9 +329,9 @@ pub fn human(n: u64) -> String {
     }
 }
 
-type Props = HashMap<String, OwnedValue>;
+type Props = HashMap<String, OwnedVariant>;
 
-fn prop<T: TryFrom<OwnedValue>>(p: &Props, k: &str) -> Option<T> {
+fn prop<T: TryFrom<OwnedVariant>>(p: &Props, k: &str) -> Option<T> {
     p.get(k)?.try_clone().ok().and_then(|v| T::try_from(v).ok())
 }
 
@@ -306,12 +349,13 @@ fn bytes_to_string(b: Vec<u8>) -> String {
 /// One D-Bus round trip: lists mountable block devices, grouped
 /// Removable -> Optical -> Internal. Unlocked LUKS containers absorb their
 /// cleartext device, so an encrypted volume is a single entry.
-pub fn list_devices(c: &Connection) -> Res<Vec<Device>> {
-    let om = zbus::blocking::fdo::ObjectManagerProxy::builder(c)
-        .destination(SVC)?
-        .path("/org/freedesktop/UDisks2")?
-        .build()?;
-    let objs = om.get_managed_objects()?;
+async fn list_devices(c: &Connection) -> Res<Vec<Device>> {
+    let om = zbus::fdo::ObjectManagerProxy::builder(c)
+        .destination(SVC)
+        .path("/org/freedesktop/UDisks2")
+        .build()
+        .await?;
+    let objs = om.get_managed_objects().await?;
 
     let index: HashMap<&OwnedObjectPath, HashMap<&str, &Props>> = objs
         .iter()
@@ -412,36 +456,33 @@ pub fn list_devices(c: &Connection) -> Res<Vec<Device>> {
     Ok(out)
 }
 
-/// Mount; for a locked LUKS container, unlock first (needs the passphrase).
-pub fn mount_device(c: &Connection, d: &Device, passphrase: Option<&str>) -> Res<PathBuf> {
+async fn mount_device(c: &Connection, d: &Device, passphrase: Option<&str>) -> Res<PathBuf> {
     let target = if d.encrypted {
         match &d.cleartext {
             Some(cl) => cl.clone(),
             None => {
                 let p =
                     passphrase.ok_or_else(|| zbus::Error::Failure("passphrase required".into()))?;
-                unlock_obj(c, &d.obj, p)?
+                unlock_obj(c, &d.obj, p).await?
             }
         }
     } else {
         d.obj.clone()
     };
-    mount_obj(c, &target)
+    mount_obj(c, &target).await
 }
 
-/// Unmount; a LUKS container is also locked again. Returns the old mountpoint
-/// (for hooks), since it is gone afterwards.
-pub fn unmount_device(c: &Connection, d: &Device) -> Res<Option<PathBuf>> {
+async fn unmount_device(c: &Connection, d: &Device) -> Res<Option<PathBuf>> {
     let mp = d.mountpoints.first().cloned();
     if d.encrypted {
         if let Some(cl) = &d.cleartext {
-            if !mount_points_obj(c, cl)?.is_empty() {
-                proxy_at!(FilesystemProxyBlocking, c, cl).unmount(none())?;
+            if !mount_points_obj(c, cl).await?.is_empty() {
+                proxy_at!(FilesystemProxy, c, cl).unmount(none()).await?;
             }
-            proxy_at!(EncryptedProxyBlocking, c, d.obj).lock(none())?;
+            proxy_at!(EncryptedProxy, c, d.obj).lock(none()).await?;
         }
     } else {
-        proxy_at!(FilesystemProxyBlocking, c, d.obj).unmount(none())?;
+        proxy_at!(FilesystemProxy, c, d.obj).unmount(none()).await?;
     }
     Ok(mp)
 }

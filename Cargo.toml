@@ -8,7 +8,7 @@ license = "MIT"
 repository = "https://github.com/isvforall/rsmount"
 
 [dependencies]
-zbus = "6"                                      # keep default features (blocking-api)
+zbus = "6"                                      # async-only; src/udisks.rs drives it with zbus::block_on
 serde = { version = "1", features = ["derive"] }
 toml = "1.2"
 ratatui = "0.30.2"
