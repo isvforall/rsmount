@@ -1,16 +1,11 @@
 # rsmount
 
-bashmount-style removable-media manager in Rust, on the UDisks2 D-Bus API
-(zbus, blocking). Mount, unmount, unlock/lock LUKS, eject/power off, with
-custom-command and post-mount/unmount hooks defined in TOML. No bash, no shell.
+Terminal UI for removable media in Rust, on the UDisks2 D-Bus API (zbus,
+blocking). Mount, unmount, unlock/lock LUKS, eject/power off, with custom
+commands and post-mount/unmount hooks defined in TOML and run directly, with no
+shell involved.
 
-Two frontends over one shared core:
-
-    rsmount            # full-screen ratatui TUI (same as `rsmount tui`)
-    rsmount menu       # classic bashmount-style prompt: type `2m`, or `2` for a sub-menu
-
-plus scriptable one-shot commands: `mount|unmount|unlock|poweroff|open <dev>`,
-`customs`, `custom <n> <dev>`.
+    rsmount            # full-screen ratatui interface (same as `rsmount tui`)
 
 ## Screenshots
 
@@ -21,10 +16,6 @@ The full-screen TUI, with a USB stick mounted and a LUKS volume unlocked:
 Device info popup (`i`):
 
 ![rsmount TUI info popup](docs/screenshots/tui-info.svg)
-
-The classic bashmount-style menu (`rsmount menu`):
-
-![rsmount menu](docs/screenshots/menu.svg)
 
 These are rendered from the real binary running against the fake UDisks2
 service in `tests/mock/`, so the devices shown are mock devices. To regenerate
@@ -50,8 +41,7 @@ Edition 2024, rust-version 1.100 (see rust-toolchain.toml).
     1-9           custom commands a       unmount all removable/optical media
     r             refresh         ?       help        q / Esc   quit
 
-The list also refreshes itself every 2 s. Menu mode uses the same letters:
-`2m` mounts device 2, `2` opens its sub-menu (digits 1-9 run custom commands there).
+The list also refreshes itself every 2 s.
 
 ## Behaviour notes
 
@@ -71,9 +61,8 @@ The list also refreshes itself every 2 s. Menu mode uses the same letters:
 
 See config.example.toml. Commands are argv arrays run directly; `{dev}` and
 `{mountpoint}` are substituted per element. Need pipes or `&&`? Point `command`
-at your own script. Hooks are not bashmount's bash functions, so existing
-bashmount configs are not read. The digits-for-custom-commands keys are this
-project's own choice, not copied from bashmount.
+at your own script. Custom commands are bound to the keys 1-9 in the order
+they are listed; entries with `show = false` are skipped.
 
 ## Testing without real disks
 
@@ -81,8 +70,13 @@ project's own choice, not copied from bashmount.
 D-Bus (needs dbus-daemon, python3-dbus, python3-gi):
 
     tests/mock/run-mock.sh                                   # TUI against the fake system
-    tests/mock/run-mock.sh target/debug/rsmount menu
-    tests/mock/run-mock.sh python3 tests/mock/pty_tui.py     # scripted pty tests (pip: pexpect pyte)
+
+The scripted pty tests need `pip install pexpect pyte` (or the distro packages)
+and a built `target/debug/rsmount`:
+
+    tests/mock/run-mock.sh python3 tests/mock/pty_luks.py       # wrong/right passphrase, lock on unmount
+    tests/mock/run-mock.sh python3 tests/mock/pty_poweroff.py   # eject unmounts and locks the whole drive
+    tests/mock/run-mock.sh python3 tests/mock/pty_tui.py        # tour of the UI, prints each screen
 
 The fake system: USB stick sdb1, locked LUKS volume sdc1 (passphrase `hunter2`)
 on the same USB drive, optical disc sr0, internal disk sda2.
