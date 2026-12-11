@@ -4,7 +4,7 @@
 # substituted inside each element:  {dev}  and  {mountpoint}
 # Need pipes or &&?  Point `command` at your own script.
 
-# Device sub-menu entries (bashmount's customN_show / customN_desc / customN_command).
+# Custom commands: run on the selected device with the keys 1-9, in the order listed here.
 [[custom]]
 desc    = "Remount read-only"
 command = ["sudo", "mount", "-o", "remount,ro", "{dev}"]
@@ -12,10 +12,10 @@ command = ["sudo", "mount", "-o", "remount,ro", "{dev}"]
 [[custom]]
 desc    = "Scan with ClamAV"
 command = ["clamscan", "-r", "{mountpoint}"]
-show    = false                    # equivalent of customN_show = 0
+show    = false                    # hidden: not listed, and not bound to a key
 
 [hooks]
-# Run after a successful mount / unmount (bashmount's post_mount / post_unmount).
+# Run after a successful mount / unmount.
 # Failures are reported but never undo the operation.
 post_mount   = ["notify-send", "Mounted", "{dev} at {mountpoint}"]
 post_unmount = ["notify-send", "Unmounted", "{dev}"]

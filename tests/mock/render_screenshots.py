@@ -1,6 +1,6 @@
 """Render README screenshots (docs/screenshots/*.svg) from the real rsmount binary.
 
-Drives `rsmount tui` and `rsmount menu` in a pty against the fake UDisks2
+Drives `rsmount tui` in a pty against the fake UDisks2
 service, captures the terminal screen with pyte and writes SVGs.
 
 Run from the repo root, after `cargo build`:
@@ -146,8 +146,3 @@ render(t.scr, "rsmount tui", f"{OUT}/tui.svg")
 t.key("i", 0.8)
 render(t.scr, "rsmount tui: device info", f"{OUT}/tui-info.svg")
 t.key("x", 0.4); t.c.send("q"); t.pump(0.5)
-
-# 3) classic bashmount-style menu
-m = Term(["menu"], 30, 100); m.pump(1.0)
-render(m.scr, "rsmount menu", f"{OUT}/menu.svg")
-m.c.send("q\r"); m.pump(0.3)
