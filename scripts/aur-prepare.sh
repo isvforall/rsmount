@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# Generate an AUR PKGBUILD for rsmount from packaging/aur/PKGBUILD.in.
+# Generate an AUR PKGBUILD for rsmount (or rsmount-bin) from packaging/aur/.
 #
-# usage: bash scripts/aur-prepare.sh [--tag vX.Y.Z] [--pkgrel N] [--out DIR] [--tarball FILE]
+# usage: bash scripts/aur-prepare.sh [--variant source|bin] [--tag vX.Y.Z] [--pkgrel N]
+#                                    [--out DIR] [--tarball FILE]
 #
+#   --variant  source: PKGBUILD.in, builds from the tag tarball (default)
+#              bin:    PKGBUILD-bin.in, installs the x86_64 binary tarball from the
+#                      GitHub release (built by .github/workflows/release.yml)
 #   --tag      release tag to package (default: v<version from Cargo.toml>)
 #   --pkgrel   PKGBUILD pkgrel (default: 1; bump when re-publishing the same version)
 #   --out      output directory (default: ./aur-out)
-#   --tarball  hash this local file instead of downloading the tag tarball from
-#              GitHub (must be byte-identical to GitHub's archive of the tag)
+#   --tarball  hash this local file instead of downloading the source (or, for the
+#              bin variant, the release asset) from GitHub; it must be
+#              byte-identical to what GitHub serves
 #
 # Environment:
 #   GITHUB_REPOSITORY  owner/name (default: isvforall/rsmount)
-#   AUR_LICENSE        SPDX id(s), used when Cargo.toml has no `license` field
+#   AUR_LICENSE        SPDX id(s); overrides the `license` field of Cargo.toml
 #   AUR_MAINTAINER     "Name <email>" for the "# Maintainer:" header (optional)
 set -euo pipefail
 
@@ -19,20 +24,28 @@ die() { echo "error: $*" >&2; exit 1; }
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
+variant=source
 tag=""
 pkgrel=1
 out="aur-out"
 tarball=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --tag)     tag=${2:?--tag needs a value};         shift 2 ;;
-    --pkgrel)  pkgrel=${2:?--pkgrel needs a value};   shift 2 ;;
-    --out)     out=${2:?--out needs a value};         shift 2 ;;
-    --tarball) tarball=${2:?--tarball needs a value}; shift 2 ;;
+    --variant) variant=${2:?--variant needs a value};   shift 2 ;;
+    --tag)     tag=${2:?--tag needs a value};           shift 2 ;;
+    --pkgrel)  pkgrel=${2:?--pkgrel needs a value};     shift 2 ;;
+    --out)     out=${2:?--out needs a value};           shift 2 ;;
+    --tarball) tarball=${2:?--tarball needs a value};   shift 2 ;;
     -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done
+
+case "$variant" in
+  source) template=packaging/aur/PKGBUILD.in ;;
+  bin)    template=packaging/aur/PKGBUILD-bin.in ;;
+  *)      die "--variant must be 'source' or 'bin', got '$variant'" ;;
+esac
 
 # Resolve user-supplied paths before changing directory.
 out=$(realpath -m -- "$out")
@@ -84,15 +97,23 @@ license_arr=$(license_array "$license")
 repo=${GITHUB_REPOSITORY:-isvforall/rsmount}
 maintainer=${AUR_MAINTAINER:-}
 
+if [ "$variant" = bin ]; then
+  # Keep in sync with scripts/package-release.sh and packaging/aur/PKGBUILD-bin.in.
+  url="https://github.com/$repo/releases/download/$tag/rsmount-$version-x86_64-linux.tar.gz"
+  hint="is the GitHub release for $tag published?"
+else
+  url="https://github.com/$repo/archive/refs/tags/$tag.tar.gz"
+  hint="is the tag pushed?"
+fi
+
 if [ -n "$tarball" ]; then
   src=$tarball
 else
   src=$(mktemp)
   trap 'rm -f "$src"' EXIT
-  url="https://github.com/$repo/archive/refs/tags/$tag.tar.gz"
   echo "downloading $url" >&2
   curl -fsSL --retry 5 --retry-delay 3 -o "$src" "$url" \
-    || die "could not download $url (is the tag pushed?)"
+    || die "could not download $url ($hint)"
 fi
 sha256=$(sha256sum "$src" | cut -d' ' -f1)
 
@@ -105,7 +126,7 @@ sed \
   -e "s|@PKGREL@|$pkgrel|g" \
   -e "s|@LICENSE@|$(esc "$license_arr")|g" \
   -e "s|@SHA256@|$sha256|g" \
-  packaging/aur/PKGBUILD.in > "$out/PKGBUILD"
+  "$template" > "$out/PKGBUILD"
 
 [ -n "$maintainer" ] || sed -i '/^# Maintainer:/d' "$out/PKGBUILD"
 
@@ -113,4 +134,4 @@ if grep -n '@[A-Z0-9_]*@' "$out/PKGBUILD"; then
   die "unreplaced placeholders left in $out/PKGBUILD"
 fi
 
-echo "wrote $out/PKGBUILD (pkgver=$pkgver pkgrel=$pkgrel sha256=$sha256)" >&2
+echo "wrote $out/PKGBUILD ($variant, pkgver=$pkgver pkgrel=$pkgrel sha256=$sha256)" >&2
