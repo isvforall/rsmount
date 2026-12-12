@@ -51,6 +51,11 @@ The list also refreshes itself every 2 s.
 - "Unmount all" never touches internal disks.
 - Eject/power-off first unmounts everything on the drive and locks LUKS
   containers, then powers off (or ejects if the drive cannot power off).
+- Mount, unmount, unlock, eject and the device refresh run on worker threads, so
+  a slow disk or a polkit prompt never freezes the UI: the status line shows a
+  spinner and you can still move around, open `i` / `?`, or press `r`. One
+  operation runs at a time; other action keys are ignored until it is done. `q`
+  during an operation waits for it to finish (Ctrl-C quits immediately).
 - External commands (custom commands, file manager, shell) suspend the TUI,
   run on the real terminal, and the UI is restored afterwards. Custom commands
   wait for Enter so their output can be read. post_mount / post_unmount hooks
@@ -77,6 +82,7 @@ and a built `target/debug/rsmount`:
     tests/mock/run-mock.sh python3 tests/mock/pty_luks.py       # wrong/right passphrase, lock on unmount
     tests/mock/run-mock.sh python3 tests/mock/pty_poweroff.py   # eject unmounts and locks the whole drive
     tests/mock/run-mock.sh python3 tests/mock/pty_tui.py        # tour of the UI, prints each screen
+    MOCK_DELAY=3 tests/mock/run-mock.sh python3 tests/mock/pty_busy.py   # slow mount/unmount: UI keeps responding
 
 The fake system: USB stick sdb1, locked LUKS volume sdc1 (passphrase `hunter2`)
 on the same USB drive, optical disc sr0, internal disk sda2.
