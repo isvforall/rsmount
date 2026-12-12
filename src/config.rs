@@ -5,7 +5,7 @@ fn yes() -> bool {
     true
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, Clone)]
 pub struct Config {
     #[serde(default)]
     pub custom: Vec<Custom>,
@@ -14,7 +14,7 @@ pub struct Config {
 }
 
 /// A custom command, run on the selected device with the keys 1-9.
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct Custom {
     pub desc: String,
     pub command: Vec<String>,
@@ -22,7 +22,7 @@ pub struct Custom {
     pub show: bool,
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, Clone)]
 pub struct Hooks {
     pub post_mount: Option<Vec<String>>,
     pub post_unmount: Option<Vec<String>>,

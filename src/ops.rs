@@ -7,7 +7,7 @@ use crate::{
 };
 use std::{
     io,
-    process::{Command, ExitStatus},
+    process::{Command, ExitStatus, Stdio},
 };
 
 pub type Err = Box<dyn std::error::Error>;
@@ -21,6 +21,26 @@ pub enum RunKind {
     Foreground,
     /// Like Foreground, then waits for Enter so output can be read.
     ForegroundPause,
+}
+
+/// Runs a non-interactive command with all stdio detached. This never touches
+/// the terminal, so it is safe from any thread.
+pub fn run_background(mut cmd: Command) -> io::Result<ExitStatus> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+}
+
+/// The `Runner` for worker threads: only `Background` commands are possible
+/// there, because anything else needs the terminal, which the UI thread owns.
+pub fn background_only(cmd: Command, kind: RunKind) -> io::Result<ExitStatus> {
+    match kind {
+        RunKind::Background => run_background(cmd),
+        _ => Err(io::Error::other(
+            "interactive command cannot run in the background",
+        )),
+    }
 }
 
 pub type Runner<'a> = &'a mut dyn FnMut(Command, RunKind) -> io::Result<ExitStatus>;

@@ -1,8 +1,15 @@
 //! ratatui frontend. External commands suspend the UI (leave the alternate
 //! screen, disable raw mode) and restore it afterwards.
+//!
+//! D-Bus calls can be slow (a polkit prompt, a spun-down disk, a big flush on
+//! unmount), so nothing that talks to UDisks2 runs on the UI thread: mount,
+//! unmount, eject, unmount-all and the device refresh run on short-lived worker
+//! threads and report back over a channel. Commands that need the terminal
+//! (file manager, shell, custom commands) stay on the UI thread, since they
+//! take the screen over anyway.
 use crate::{
     config::Config,
-    ops::{Err, Ops, RunKind},
+    ops::{Err, Ops, RunKind, background_only, run_background},
     udisks::{Bus, Device, Kind, human},
 };
 use ratatui::{
@@ -15,11 +22,19 @@ use ratatui::{
 };
 use std::{
     io,
-    process::{Command, ExitStatus, Stdio},
+    panic::{AssertUnwindSafe, catch_unwind},
+    process::{Command, ExitStatus},
+    sync::mpsc::{self, Receiver, Sender},
+    thread,
     time::{Duration, Instant},
 };
 
 const TICK: Duration = Duration::from_secs(2);
+/// Event-poll timeout while idle, and while something is in flight (so the
+/// spinner animates and results show up promptly).
+const IDLE_POLL: Duration = Duration::from_millis(250);
+const ACTIVE_POLL: Duration = Duration::from_millis(80);
+const SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 enum Mode {
     Normal,
@@ -38,6 +53,33 @@ enum Action {
     Custom(usize),
 }
 
+/// Why a device refresh was started; decides how its result is reported.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Why {
+    /// Periodic: silent unless it fails.
+    Tick,
+    /// The `r` key: reports "Refreshed".
+    Manual,
+    /// Follows an operation: a failure is appended to the operation's result.
+    AfterOp,
+}
+
+/// Results sent from worker threads to the UI thread. Errors are already
+/// strings, since `Box<dyn Error>` is not `Send`.
+enum Msg {
+    /// An operation finished. The worker re-lists the devices right after it,
+    /// so the status line and the list change together, never one before the other.
+    Done {
+        res: Result<String, String>,
+        devs: Result<Vec<Device>, String>,
+    },
+    Devices {
+        seq: u64,
+        why: Why,
+        res: Result<Vec<Device>, String>,
+    },
+}
+
 struct App<'a> {
     ops: Ops<'a>,
     devs: Vec<Device>,
@@ -46,9 +88,20 @@ struct App<'a> {
     mode: Mode,
     refreshed: Instant,
     quit: bool,
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+    /// The operation currently running on a worker thread, and since when.
+    busy: Option<(String, Instant)>,
+    /// `q` was pressed during an operation: quit as soon as it finishes.
+    quit_when_idle: bool,
+    /// Refreshes are numbered so a slow, older one never overwrites a newer list.
+    refresh_seq: u64,
+    applied_seq: u64,
+    refreshes_in_flight: u32,
 }
 
 pub fn run(conn: &Bus, cfg: &Config) -> Result<(), Err> {
+    let (tx, rx) = mpsc::channel();
     let mut app = App {
         ops: Ops { conn, cfg },
         devs: vec![],
@@ -57,8 +110,17 @@ pub fn run(conn: &Bus, cfg: &Config) -> Result<(), Err> {
         mode: Mode::Normal,
         refreshed: Instant::now(),
         quit: false,
+        tx,
+        rx,
+        busy: None,
+        quit_when_idle: false,
+        refresh_seq: 0,
+        applied_seq: 0,
+        refreshes_in_flight: 0,
     };
-    app.refresh()?;
+    // Synchronous on purpose: a failure here should end the program with an
+    // error message before the UI takes over the terminal.
+    app.apply_devices(conn.list_devices()?);
     let mut terminal = ratatui::init();
     let res = app.main_loop(&mut terminal);
     ratatui::restore();
@@ -70,32 +132,108 @@ impl App<'_> {
         self.state.selected().and_then(|i| self.devs.get(i))
     }
 
-    fn refresh(&mut self) -> Result<(), Err> {
+    fn apply_devices(&mut self, devs: Vec<Device>) {
         let keep = self.selected().map(|d| d.dev.clone());
         let old = self.state.selected().unwrap_or(0);
-        self.devs = self.ops.conn.list_devices()?;
+        self.devs = devs;
         let idx = keep
             .and_then(|k| self.devs.iter().position(|d| d.dev == k))
             .or_else(|| (!self.devs.is_empty()).then(|| old.min(self.devs.len() - 1)));
         self.state.select(idx);
+    }
+
+    /// Runs `work` on a worker thread and sends its message back. If the work
+    /// panics, `fallback` is sent instead, so the UI never waits forever.
+    fn spawn(&self, fallback: Msg, work: impl FnOnce() -> Msg + Send + 'static) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let msg = catch_unwind(AssertUnwindSafe(work)).unwrap_or(fallback);
+            let _ = tx.send(msg); // the receiver is gone only when we are quitting
+        });
+    }
+
+    fn start_refresh(&mut self, why: Why) {
+        self.refresh_seq += 1;
+        self.refreshes_in_flight += 1;
         self.refreshed = Instant::now();
-        Ok(())
+        let seq = self.refresh_seq;
+        let bus = self.ops.conn.clone();
+        self.spawn(
+            Msg::Devices {
+                seq,
+                why,
+                res: Err("device listing panicked".to_string()),
+            },
+            move || Msg::Devices {
+                seq,
+                why,
+                res: bus.list_devices().map_err(|e| e.to_string()),
+            },
+        );
+    }
+
+    fn on_msg(&mut self, msg: Msg) {
+        match msg {
+            Msg::Done { res, devs } => {
+                self.busy = None;
+                self.status = res.unwrap_or_else(|e| format!("error: {e}"));
+                match devs {
+                    Ok(devs) => {
+                        // Newer than any refresh already in flight, which would
+                        // show a state from before this operation finished.
+                        self.applied_seq = self.refresh_seq;
+                        self.apply_devices(devs);
+                    }
+                    Err(e) => self.status = format!("{} (refresh failed: {e})", self.status),
+                }
+                self.refreshed = Instant::now();
+                if self.quit_when_idle {
+                    self.quit = true;
+                }
+            }
+            Msg::Devices { seq, why, res } => {
+                self.refreshes_in_flight = self.refreshes_in_flight.saturating_sub(1);
+                match res {
+                    Ok(devs) => {
+                        if seq > self.applied_seq {
+                            self.applied_seq = seq;
+                            self.apply_devices(devs);
+                        }
+                        if why == Why::Manual {
+                            self.status = "Refreshed".into();
+                        }
+                    }
+                    Err(e) if why == Why::AfterOp => {
+                        self.status = format!("{} (refresh failed: {e})", self.status);
+                    }
+                    Err(e) => self.status = format!("refresh failed: {e}"),
+                }
+            }
+        }
     }
 
     fn main_loop(&mut self, term: &mut DefaultTerminal) -> Result<(), Err> {
         while !self.quit {
             term.draw(|f| self.draw(f))?;
-            if event::poll(Duration::from_millis(250))? {
-                if let Event::Key(k) = event::read()?
-                    && k.kind == KeyEventKind::Press
-                {
-                    self.on_key(term, k);
-                }
-            } else if matches!(self.mode, Mode::Normal)
-                && self.refreshed.elapsed() >= TICK
-                && let Err(e) = self.refresh()
+            let active = self.busy.is_some() || self.refreshes_in_flight > 0;
+            let wait = if active { ACTIVE_POLL } else { IDLE_POLL };
+            if event::poll(wait)?
+                && let Event::Key(k) = event::read()?
+                && k.kind == KeyEventKind::Press
             {
-                self.status = format!("refresh failed: {e}");
+                self.on_key(term, k);
+            }
+            while let Ok(msg) = self.rx.try_recv() {
+                self.on_msg(msg);
+            }
+            // Not during an operation: its own refresh follows it, and a
+            // listing taken halfway through would only show a half-done state.
+            if matches!(self.mode, Mode::Normal)
+                && self.busy.is_none()
+                && self.refreshes_in_flight == 0
+                && self.refreshed.elapsed() >= TICK
+            {
+                self.start_refresh(Why::Tick);
             }
         }
         Ok(())
@@ -127,22 +265,27 @@ impl App<'_> {
         }
     }
 
+    /// `q` / Esc. During an operation, quitting would abandon it halfway (and
+    /// skip its hooks), so wait for it; Ctrl-C quits at once.
+    fn request_quit(&mut self) {
+        if self.busy.is_some() {
+            self.quit_when_idle = true; // the status line says so while busy
+        } else {
+            self.quit = true;
+        }
+    }
+
     fn on_key_normal(&mut self, term: &mut DefaultTerminal, key: KeyEvent) {
         let n = self.devs.len();
         let cur = self.state.selected().unwrap_or(0);
         match key.code {
-            KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
+            KeyCode::Char('q') | KeyCode::Esc => self.request_quit(),
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => self.quit = true,
             KeyCode::Down | KeyCode::Char('j') if n > 0 => self.state.select(Some((cur + 1) % n)),
             KeyCode::Up | KeyCode::Char('k') if n > 0 => self.state.select(Some((cur + n - 1) % n)),
             KeyCode::Home | KeyCode::Char('g') if n > 0 => self.state.select(Some(0)),
             KeyCode::End | KeyCode::Char('G') if n > 0 => self.state.select(Some(n - 1)),
-            KeyCode::Char('r') => {
-                self.status = match self.refresh() {
-                    Ok(()) => "Refreshed".into(),
-                    Err(e) => format!("refresh failed: {e}"),
-                }
-            }
+            KeyCode::Char('r') => self.start_refresh(Why::Manual),
             KeyCode::Char('?') => self.mode = Mode::Help,
             KeyCode::Char('a') => {
                 if let Some(d) = self.selected().cloned() {
@@ -177,6 +320,9 @@ impl App<'_> {
     }
 
     fn start_mount(&mut self, term: &mut DefaultTerminal, d: Device) {
+        if self.is_busy() {
+            return;
+        }
         if d.needs_unlock() {
             self.mode = Mode::Passphrase {
                 dev: d.dev,
@@ -187,15 +333,73 @@ impl App<'_> {
         }
     }
 
+    /// One operation at a time; the spinner on the status line shows which.
+    fn is_busy(&self) -> bool {
+        self.busy.is_some()
+    }
+
     fn act(&mut self, term: &mut DefaultTerminal, d: Device, action: Action, pass: Option<String>) {
-        let mut run = |mut cmd: Command, kind: RunKind| -> io::Result<ExitStatus> {
+        if self.is_busy() {
+            return;
+        }
+        match action {
+            Action::Open | Action::Custom(_) => self.act_on_terminal(term, d, action),
+            _ => self.act_in_background(d, action, pass),
+        }
+    }
+
+    /// Mount / unmount / eject / unmount-all, on a worker thread.
+    fn act_in_background(&mut self, d: Device, action: Action, pass: Option<String>) {
+        let what = match action {
+            Action::Mount if d.needs_unlock() => format!("unlocking and mounting {}", d.short()),
+            Action::Mount => format!("mounting {}", d.short()),
+            Action::Unmount => format!("unmounting {}", d.short()),
+            Action::Eject => format!("ejecting {}", d.short()),
+            Action::UnmountAll => "unmounting all removable media".to_string(),
+            Action::Open | Action::Custom(_) => return, // not a background action
+        };
+        self.busy = Some((what, Instant::now()));
+        let bus = self.ops.conn.clone();
+        let cfg = self.ops.cfg.clone();
+        let devs = if matches!(action, Action::UnmountAll) {
+            self.devs.clone()
+        } else {
+            vec![]
+        };
+        self.spawn(
+            Msg::Done {
+                res: Err("operation panicked".to_string()),
+                devs: Err("skipped".to_string()),
+            },
+            move || {
+                let ops = Ops {
+                    conn: &bus,
+                    cfg: &cfg,
+                };
+                let mut run = background_only;
+                let res = match action {
+                    Action::Mount => ops.mount(&d, pass.as_deref(), &mut run),
+                    Action::Unmount => ops.unmount(&d, &mut run),
+                    Action::Eject => ops.eject(&d),
+                    Action::UnmountAll => ops.unmount_all(&devs, &mut run),
+                    Action::Open | Action::Custom(_) => Err("not a background action".into()),
+                };
+                Msg::Done {
+                    res: res.map_err(|e| e.to_string()),
+                    devs: bus.list_devices().map_err(|e| e.to_string()),
+                }
+            },
+        );
+    }
+
+    /// File manager, shell and custom commands: they take over the terminal,
+    /// so there is no UI left to keep responsive. Runs on this thread.
+    fn act_on_terminal(&mut self, term: &mut DefaultTerminal, d: Device, action: Action) {
+        let mut run = |cmd: Command, kind: RunKind| -> io::Result<ExitStatus> {
             if kind == RunKind::Background {
-                return cmd
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
+                return run_background(cmd);
             }
+            let mut cmd = cmd;
             ratatui::restore();
             let st = cmd.status();
             if kind == RunKind::ForegroundPause {
@@ -207,17 +411,12 @@ impl App<'_> {
             st
         };
         let res = match action {
-            Action::Mount => self.ops.mount(&d, pass.as_deref(), &mut run),
-            Action::Unmount => self.ops.unmount(&d, &mut run),
-            Action::Eject => self.ops.eject(&d),
             Action::Open => self.ops.open(&d, &mut run),
-            Action::UnmountAll => self.ops.unmount_all(&self.devs, &mut run),
             Action::Custom(n) => self.ops.custom(&d, n, &mut run),
+            _ => return, // handled in the background
         };
         self.status = res.unwrap_or_else(|e| format!("error: {e}"));
-        if let Err(e) = self.refresh() {
-            self.status = format!("{} (refresh failed: {e})", self.status);
-        }
+        self.start_refresh(Why::AfterOp);
     }
 
     fn draw(&mut self, f: &mut Frame) {
@@ -248,10 +447,20 @@ impl App<'_> {
             f.render_widget(Paragraph::new("No devices found."), r);
         }
 
-        f.render_widget(
-            Paragraph::new(self.status.as_str()).style(Style::new().fg(Color::Green)),
-            status_area,
-        );
+        let status = match &self.busy {
+            Some((what, since)) => {
+                let frame = (since.elapsed().as_millis() / 80) as usize % SPINNER.len();
+                let hint = if self.quit_when_idle {
+                    "  (quitting when done, Ctrl-C quits now)"
+                } else {
+                    ""
+                };
+                Paragraph::new(format!("{} {what}…{hint}", SPINNER[frame]))
+                    .style(Style::new().fg(Color::Yellow))
+            }
+            None => Paragraph::new(self.status.as_str()).style(Style::new().fg(Color::Green)),
+        };
+        f.render_widget(status, status_area);
 
         let mu = match self.selected() {
             Some(d) if d.is_mounted() => "u unmount",

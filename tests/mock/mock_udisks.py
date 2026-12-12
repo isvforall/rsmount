@@ -1,10 +1,13 @@
-import dbus, dbus.service, dbus.mainloop.glib, sys
+import dbus, dbus.service, dbus.mainloop.glib, os, sys, time
 from gi.repository import GLib
 dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
 bus = dbus.SystemBus()
 name = dbus.service.BusName("org.freedesktop.UDisks2", bus)
 BASE = "/org/freedesktop/UDisks2"
 S = lambda x: dbus.String(x)
+# MOCK_DELAY=<seconds> makes Mount and Unmount slow, like a spun-down disk or a
+# big flush, to check that the TUI stays responsive meanwhile.
+DELAY = float(os.environ.get("MOCK_DELAY", "0"))
 def ay(s): return dbus.ByteArray(s.encode() + b"\0")
 
 state = {  # block path -> mountpoint list
@@ -65,10 +68,12 @@ class Blk(dbus.service.Object):
         super().__init__(bus, BASE+"/block_devices/"+n); self.n = n
     @dbus.service.method("org.freedesktop.UDisks2.Filesystem", in_signature="a{sv}", out_signature="s")
     def Mount(self, o):
+        time.sleep(DELAY)
         if state[self.n]: raise dbus.exceptions.DBusException("already mounted", name="org.freedesktop.UDisks2.Error.AlreadyMounted")
         state[self.n] = ["/run/media/test/"+self.n]; print("MOUNT", self.n, flush=True); return state[self.n][0]
     @dbus.service.method("org.freedesktop.UDisks2.Filesystem", in_signature="a{sv}")
     def Unmount(self, o):
+        time.sleep(DELAY)
         state[self.n] = []; print("UNMOUNT", self.n, flush=True)
     @dbus.service.method("org.freedesktop.UDisks2.Encrypted", in_signature="sa{sv}", out_signature="o")
     def Unlock(self, pw, o):

@@ -75,3 +75,7 @@ jobs:
 
       - name: "TUI: eject / power-off ordering"
         run: tests/mock/run-mock.sh /usr/bin/python3 tests/mock/pty_poweroff.py
+
+      # MOCK_DELAY makes the fake Mount/Unmount take 3 s: the UI must keep answering.
+      - name: "TUI: stays responsive during a slow operation"
+        run: MOCK_DELAY=3 tests/mock/run-mock.sh /usr/bin/python3 tests/mock/pty_busy.py
