@@ -557,3 +557,83 @@ fn popup(f: &mut Frame, title: &str, body: String, w: u16, h: u16) {
         r,
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(line: &Line) -> String {
+        line.spans.iter().map(|s| s.content.as_ref()).collect()
+    }
+
+    fn span<'a>(line: &'a Line, content: &str) -> &'a Span<'a> {
+        line.spans
+            .iter()
+            .find(|s| s.content == content)
+            .unwrap_or_else(|| panic!("no span {content:?} in {:?}", text(line)))
+    }
+
+    #[test]
+    fn rows_are_numbered_from_one() {
+        let d = Device::fake("/dev/sdb1", Kind::Removable, &[]);
+        assert!(text(&device_line(0, &d)).starts_with(" 1 "));
+        assert!(text(&device_line(11, &d)).starts_with("12 "));
+    }
+
+    #[test]
+    fn kind_letter_and_colour() {
+        for (kind, letter, colour) in [
+            (Kind::Removable, "R", Color::Cyan),
+            (Kind::Optical, "O", Color::Magenta),
+            (Kind::Internal, "I", Color::Blue),
+        ] {
+            let line = device_line(0, &Device::fake("/dev/x1", kind, &[]));
+            assert_eq!(span(&line, letter).style.fg, Some(colour));
+        }
+    }
+
+    #[test]
+    fn a_mounted_device_shows_a_green_dot_and_its_mountpoint() {
+        let d = Device::fake("/dev/sdb1", Kind::Removable, &["/run/media/me/STICK"]);
+        let line = device_line(0, &d);
+        assert_eq!(span(&line, "●").style.fg, Some(Color::Green));
+        assert!(text(&line).ends_with("/run/media/me/STICK"));
+    }
+
+    #[test]
+    fn an_unmounted_device_shows_a_grey_dot_and_no_mountpoint() {
+        let d = Device::fake("/dev/sdb1", Kind::Removable, &[]);
+        let line = device_line(0, &d);
+        assert_eq!(span(&line, "○").style.fg, Some(Color::DarkGray));
+        assert!(!text(&line).contains("/run/media"));
+        assert!(!text(&line).contains("[locked]"));
+    }
+
+    #[test]
+    fn a_locked_container_is_marked_locked() {
+        let mut d = Device::fake("/dev/sdc1", Kind::Removable, &[]);
+        d.encrypted = true;
+        assert!(text(&device_line(0, &d)).ends_with("[locked]"));
+    }
+
+    #[test]
+    fn an_unlocked_unmounted_container_is_not_marked_locked() {
+        let mut d = Device::fake("/dev/sdc1", Kind::Removable, &[]);
+        d.encrypted = true;
+        d.cleartext = Some(d.obj.clone());
+        assert!(!text(&device_line(0, &d)).contains("[locked]"));
+    }
+
+    #[test]
+    fn label_size_and_filesystem_are_shown_and_an_empty_label_is_a_dash() {
+        let mut d = Device::fake("/dev/sdb1", Kind::Removable, &[]);
+        d.size = 15 << 30;
+        let t = text(&device_line(0, &d));
+        assert!(t.contains("sdb1"));
+        assert!(t.contains(" - "), "empty label shows as '-': {t:?}");
+        assert!(t.contains("15.0G"));
+        assert!(t.contains("ext4"));
+        d.label = "STICK".into();
+        assert!(text(&device_line(0, &d)).contains("STICK"));
+    }
+}

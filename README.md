@@ -69,6 +69,17 @@ See config.example.toml. Commands are argv arrays run directly; `{dev}` and
 at your own script. Custom commands are bound to the keys 1-9 in the order
 they are listed; entries with `show = false` are skipped.
 
+## Unit tests
+
+    cargo test
+
+No D-Bus, disks or tools needed. They cover config parsing (including that
+`config.example.toml` stays valid), `{dev}`/`{mountpoint}` expansion, hooks, the
+file manager and custom-command keys, "unmount all" never touching internal
+disks, and device listing: UDisks2 object trees built by hand are turned into
+Removable / Optical / Internal groups, with LUKS containers and their cleartext
+devices merged into one entry.
+
 ## Testing without real disks
 
 `tests/mock/` has a fake UDisks2 service and a launcher that puts it on a private
